@@ -1,26 +1,29 @@
-FROM node:22-alpine AS base
+FROM europe-north1-docker.pkg.dev/cgr-nav/pull-through/nav.no/node:latest-dev AS base
+USER root
 
 FROM base AS deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN npm install -g corepack && corepack enable && pnpm install --frozen-lockfile
 
 FROM base AS builder
 WORKDIR /app
 ENV CI=true
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN corepack enable && pnpm build
+RUN npm install -g corepack && corepack enable && pnpm build
 
-FROM europe-north1-docker.pkg.dev/cgr-nav/pull-through/nav.no/node:latest AS runner
+FROM cgr.dev/chainguard/wolfi-base:latest AS runner
+RUN apk update && apk add --no-cache nodejs-26
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder --chown=65532:65532 /app/public ./public
+COPY --from=builder --chown=65532:65532 /app/.next/standalone ./
+COPY --from=builder --chown=65532:65532 /app/.next/static ./.next/static
 
+USER 65532
 EXPOSE 3000
-CMD ["server.js"]
+CMD ["node", "server.js"]

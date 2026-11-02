@@ -8,6 +8,7 @@ import {
   Label,
   TextField,
   BodyShort,
+  ToggleGroup,
 } from "@navikt/ds-react";
 import { ArrowsCirclepathIcon } from "@navikt/aksel-icons";
 import CodeMirror from "@uiw/react-codemirror";
@@ -25,7 +26,9 @@ function makeEventName() {
   return `filtrering-test-${randomHex()}`;
 }
 
-const DEFAULT_PAYLOAD = JSON.stringify(
+type Mode = "data" | "full";
+
+const DEFAULT_DATA_PAYLOAD = JSON.stringify(
   {
     saksbehandler: "Z123456",
     epost: "ola.nordmann@nav.no",
@@ -51,8 +54,53 @@ const DEFAULT_PAYLOAD = JSON.stringify(
   2,
 );
 
+// Full-event mode overrides top-level payload fields (url, referrer, ...) in
+// addition to `data` — these are normally auto-populated by sporing.js from
+// window.location/document.referrer and can't be reached from data-only mode.
+// Anything left out here still gets its real, auto-populated value (see
+// sporing.track(p => ({...p, ...overrides})) below) — this only overrides
+// what you explicitly list.
+const DEFAULT_FULL_EVENT_PAYLOAD = JSON.stringify(
+  {
+    url: "/C:/Users/Admin/Desktop/url.txt",
+    referrer: "/C:/Users/Admin/Desktop/referrer.txt",
+    data: {
+      path: "/C:/Users/Admin/Desktop/path.txt",
+      href: "/C:/Users/Admin/Desktop/href.txt",
+      destinasjon: "/C:/Users/Admin/Desktop/destinasjon.txt",
+      url: "/C:/Users/Admin/Desktop/url.txt",
+      link: "/C:/Users/Admin/Desktop/link.txt",
+      pathname: "/C:/Users/Admin/Desktop/pathname.txt",
+      linkText: "/C:/Users/Admin/Desktop/linkText.txt",
+      destination: "/C:/Users/Admin/Desktop/destination.txt",
+      url_path: "/C:/Users/Admin/Desktop/url_path.txt",
+      fra: "/C:/Users/Admin/Desktop/fra.txt",
+      lenketekst: "/C:/Users/Admin/Desktop/lenketekst.txt",
+      lenkesti: "/C:/Users/Admin/Desktop/lenkesti.txt",
+      newLocation: "/C:/Users/Admin/Desktop/newLocation.txt",
+      prevLocation: "/C:/Users/Admin/Desktop/prevLocation.txt",
+      payload: {
+        url: "/C:/Users/Admin/Desktop/nested-url.txt",
+        referrer: "/C:/Users/Admin/Desktop/nested-referrer.txt",
+      },
+    },
+  },
+  null,
+  2,
+);
+
+type SporingPayload = Record<string, unknown>;
+
 type W = Window & {
-  sporing?: { track: (name?: string, data?: Record<string, unknown>) => void };
+  sporing?: {
+    track: (
+      nameOrPayloadFn?:
+        | string
+        | SporingPayload
+        | ((payload: SporingPayload) => SporingPayload),
+      data?: SporingPayload,
+    ) => void;
+  };
 };
 
 function makeQueries(gcpProject: string, websiteId: string, eventName: string) {
@@ -81,10 +129,15 @@ export function FiltreringEditor({
   gcpProject: string;
   websiteId: string;
 }) {
-  const [raw, setRaw] = useState(DEFAULT_PAYLOAD);
+  const [mode, setMode] = useState<Mode>("data");
+  const [rawData, setRawData] = useState(DEFAULT_DATA_PAYLOAD);
+  const [rawFull, setRawFull] = useState(DEFAULT_FULL_EVENT_PAYLOAD);
   const [eventName, setEventName] = useState("");
   const [status, setStatus] = useState<"idle" | "ok" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
+
+  const raw = mode === "data" ? rawData : rawFull;
+  const setRaw = mode === "data" ? setRawData : setRawFull;
 
   useEffect(() => {
     setEventName(makeEventName());
@@ -100,19 +153,32 @@ export function FiltreringEditor({
       return;
     }
     try {
-      (window as W).sporing?.track(eventName, parsed);
+      if (mode === "data") {
+        (window as W).sporing?.track(eventName, parsed);
+      } else {
+        // Function form: sporing.js calls this with the real, auto-populated
+        // payload (website, hostname, screen, language, title, url, referrer,
+        // ...) — we merge our overrides on top, so anything not explicitly
+        // listed in the editor JSON keeps its real value instead of having
+        // to be reconstructed by hand.
+        (window as W).sporing?.track((autoPayload) => ({
+          ...autoPayload,
+          name: eventName,
+          ...parsed,
+        }));
+      }
       setStatus("ok");
       setErrorMsg("");
     } catch (e) {
       setStatus("error");
       setErrorMsg(`sporing.track feilet: ${(e as Error).message}`);
     }
-  }, [raw, eventName]);
+  }, [raw, eventName, mode]);
 
   return (
     <VStack gap="space-16">
       <section>
-        <HStack gap="space-8" align="end">
+        <HStack gap="space-8" align="end" wrap>
           <TextField
             label="event name"
             value={eventName}
@@ -134,12 +200,27 @@ export function FiltreringEditor({
           >
             random navn
           </Button>
+          <ToggleGroup
+            size="small"
+            value={mode}
+            onChange={(value) => {
+              setMode(value as Mode);
+              setStatus("idle");
+            }}
+          >
+            <ToggleGroup.Item value="data">kun data-objekt</ToggleGroup.Item>
+            <ToggleGroup.Item value="full">
+              hele hendelsen (url, referrer, ...)
+            </ToggleGroup.Item>
+          </ToggleGroup>
         </HStack>
       </section>
 
       <section>
         <Label as="p" spacing>
-          data-payload (JSON)
+          {mode === "data"
+            ? "data-payload (JSON)"
+            : "hendelse-overstyringer (JSON) — feltene her overstyrer det sporing.js ellers ville satt automatisk (website, url, referrer, hostname, ...)"}
         </Label>
         <div className="rounded-lg overflow-hidden border border-zinc-700">
           <CodeMirror
@@ -162,13 +243,15 @@ export function FiltreringEditor({
 
       <HStack gap="space-8" align="center" wrap>
         <Button variant="primary" onClick={fire}>
-          sporing.track(&apos;{eventName}&apos;, data)
+          {mode === "data"
+            ? `sporing.track('${eventName}', data)`
+            : `sporing.track(p => ({ ...p, name: '${eventName}', ...overrides }))`}
         </Button>
         <Button
           variant="tertiary"
           data-color="neutral"
           onClick={() => {
-            setRaw(DEFAULT_PAYLOAD);
+            setRaw(mode === "data" ? DEFAULT_DATA_PAYLOAD : DEFAULT_FULL_EVENT_PAYLOAD);
             setStatus("idle");
           }}
         >

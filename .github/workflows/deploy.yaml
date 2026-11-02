@@ -6,6 +6,9 @@ on:
     branches:
       - main
   workflow_dispatch:
+  schedule:
+    # Daily rebuild to pick up fresh Chainguard base images
+    - cron: '0 5 * * *'
 
 concurrency:
   group: deploy-${{ github.ref }}

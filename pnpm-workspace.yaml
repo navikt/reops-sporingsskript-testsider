@@ -11,4 +11,4 @@ minimumReleaseAgeExclude:
   - '@navikt/ds-tokens@8.15.0'
   - '@navikt/ds-tailwind@8.15.0'
 overrides:
-  sharp: ^0.35.4
+  sharp: ^0.35.5
