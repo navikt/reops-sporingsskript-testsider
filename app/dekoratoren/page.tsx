@@ -3,7 +3,7 @@ import { CodeBlock } from "@/app/components/CodeBlock";
 import { bqConfig } from "@/lib/bq";
 import { Heading, BodyShort } from "@navikt/ds-react";
 
-const { gcpProject } = bqConfig;
+const { gcpProject, eventDataJoinKey } = bqConfig;
 
 // nav-dekoratoren sin egen website-id (dev) — events fra iframe lander her
 const DEKORATOREN_WEBSITE_ID = "c44a6db3-c974-4316-b433-214f87e80b4d";
@@ -28,9 +28,10 @@ ORDER BY created_at DESC LIMIT 20;`,
   `-- getAnalyticsInstance-events + event_data (origin, viaDekoratoren)
 SELECT e.event_name, d.event_parameters
 FROM \`${gcpProject}.umami_views.event\` e
-JOIN \`${gcpProject}.umami_views.event_data\` d ON e.event_id = d.event_id
+JOIN \`${gcpProject}.umami_views.event_data\` d ON e.event_id = d.${eventDataJoinKey}
 WHERE e.website_id = '${DEKORATOREN_WEBSITE_ID}'
   AND e.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
+  AND d.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
   AND e.event_name LIKE 'dekoratoren-test%'
 ORDER BY e.created_at DESC LIMIT 20;`,
 ];

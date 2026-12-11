@@ -2,7 +2,7 @@ import { bqConfig } from "@/lib/bq";
 import { FiltreringEditor } from "./FiltreringEditor";
 import { Heading, BodyShort } from "@navikt/ds-react";
 
-const { gcpProject, websiteId } = bqConfig;
+const { gcpProject, websiteId, eventDataJoinKey } = bqConfig;
 
 export default function FiltreringPage() {
   return (
@@ -14,7 +14,11 @@ export default function FiltreringPage() {
           <code>reops-raw-to-clean</code> filtrerer dem.
         </BodyShort>
       </div>
-      <FiltreringEditor gcpProject={gcpProject} websiteId={websiteId} />
+      <FiltreringEditor
+        gcpProject={gcpProject}
+        websiteId={websiteId}
+        eventDataJoinKey={eventDataJoinKey}
+      />
     </div>
   );
 }

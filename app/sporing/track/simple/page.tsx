@@ -3,7 +3,7 @@ import { bqConfig } from "@/lib/bq";
 import { SporingTrackButtons } from "./SporingTrackButtons";
 import { Heading, BodyShort } from "@navikt/ds-react";
 
-const { gcpProject, websiteId } = bqConfig;
+const { gcpProject, websiteId, eventDataJoinKey } = bqConfig;
 
 const QUERIES = [
   `-- Hendelser fra denne siden
@@ -17,9 +17,10 @@ ORDER BY created_at DESC LIMIT 20;`,
   `-- Hendelsesdata (for hendelse-med-data)
 SELECT e.event_name, d.event_parameters
 FROM \`${gcpProject}.umami_views.event\` e
-JOIN \`${gcpProject}.umami_views.event_data\` d ON e.event_id = d.event_id
+JOIN \`${gcpProject}.umami_views.event_data\` d ON e.event_id = d.${eventDataJoinKey}
 WHERE e.website_id = '${websiteId}'
   AND e.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
+  AND d.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
   AND e.event_name = 'hendelse-med-data'
 ORDER BY e.created_at DESC LIMIT 20;`,
 ];

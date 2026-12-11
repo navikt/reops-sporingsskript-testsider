@@ -95,7 +95,12 @@ type W = Window & {
   };
 };
 
-function makeQueries(gcpProject: string, websiteId: string, eventName: string) {
+function makeQueries(
+  gcpProject: string,
+  websiteId: string,
+  eventDataJoinKey: string,
+  eventName: string,
+) {
   return [
     {
       label: "Finn hendelsen",
@@ -105,9 +110,10 @@ function makeQueries(gcpProject: string, websiteId: string, eventName: string) {
   e.created_at,
   d.event_parameters
 FROM \`${gcpProject}.umami_views.event\` e
-JOIN \`${gcpProject}.umami_views.event_data\` d ON e.event_id = d.event_id
+JOIN \`${gcpProject}.umami_views.event_data\` d ON e.event_id = d.${eventDataJoinKey}
 WHERE e.website_id = '${websiteId}'
   AND e.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
+  AND d.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
   AND e.event_name = '${eventName}'
 ORDER BY e.created_at DESC LIMIT 1000;`,
     },
@@ -117,9 +123,11 @@ ORDER BY e.created_at DESC LIMIT 1000;`,
 export function FiltreringEditor({
   gcpProject,
   websiteId,
+  eventDataJoinKey,
 }: {
   gcpProject: string;
   websiteId: string;
+  eventDataJoinKey: string;
 }) {
   const [mode, setMode] = useState<Mode>("data");
   const [rawData, setRawData] = useState(DEFAULT_DATA_PAYLOAD);
@@ -317,7 +325,7 @@ export function FiltreringEditor({
         <Heading size="small" level="2" spacing>
           3. Verifiser i BigQuery
         </Heading>
-        <ClientBqBlock title={null} queries={makeQueries(gcpProject, websiteId, eventName)} />
+        <ClientBqBlock title={null} queries={makeQueries(gcpProject, websiteId, eventDataJoinKey, eventName)} />
       </section>
     </VStack>
   );

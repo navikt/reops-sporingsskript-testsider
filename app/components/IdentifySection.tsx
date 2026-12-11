@@ -44,7 +44,7 @@ export function IdentifySection({ variant, gcpProject, websiteId }: Props) {
   const queries = [
     {
       label: "Finn økt på distinct_id",
-      sql: `SELECT * FROM \`${gcpProject}.umami_views.session\`\nWHERE website_id = '${websiteId}'\n  AND created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)\n  AND distinct_id = '${distinctId}';`,
+      sql: `SELECT session_id, distinct_id, created_at\nFROM \`${gcpProject}.umami_views.session\`\nWHERE website_id = '${websiteId}'\n  AND created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)\n  AND distinct_id = '${distinctId}';`,
     },
     {
       label: "Økt-parametere",
