@@ -9,8 +9,11 @@ import {
   TextField,
   BodyShort,
   ToggleGroup,
+  Heading,
+  Checkbox,
+  CheckboxGroup,
 } from "@navikt/ds-react";
-import { ArrowsCirclepathIcon } from "@navikt/aksel-icons";
+import { ArrowsCirclepathIcon, ArrowUndoIcon } from "@navikt/aksel-icons";
 import CodeMirror from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -54,31 +57,17 @@ const DEFAULT_DATA_PAYLOAD = JSON.stringify(
   2,
 );
 
-// Full-event mode overrides top-level payload fields (url, referrer, ...) in
-// addition to `data` — these are normally auto-populated by sporing.js from
-// window.location/document.referrer and can't be reached from data-only mode.
-// Anything left out here still gets its real, auto-populated value (see
-// sporing.track(p => ({...p, ...overrides})) below) — this only overrides
-// what you explicitly list.
+// Full-event mode also overrides top-level fields (url, referrer, ...) that
+// sporing.js normally auto-populates. Unlisted fields keep their real value.
 const DEFAULT_FULL_EVENT_PAYLOAD = JSON.stringify(
   {
     url: "/C:/Users/Admin/Desktop/url.txt",
     referrer: "/C:/Users/Admin/Desktop/referrer.txt",
     data: {
+      ...JSON.parse(DEFAULT_DATA_PAYLOAD),
       path: "/C:/Users/Admin/Desktop/path.txt",
       href: "/C:/Users/Admin/Desktop/href.txt",
-      destinasjon: "/C:/Users/Admin/Desktop/destinasjon.txt",
-      url: "/C:/Users/Admin/Desktop/url.txt",
-      link: "/C:/Users/Admin/Desktop/link.txt",
-      pathname: "/C:/Users/Admin/Desktop/pathname.txt",
-      linkText: "/C:/Users/Admin/Desktop/linkText.txt",
-      destination: "/C:/Users/Admin/Desktop/destination.txt",
-      url_path: "/C:/Users/Admin/Desktop/url_path.txt",
-      fra: "/C:/Users/Admin/Desktop/fra.txt",
       lenketekst: "/C:/Users/Admin/Desktop/lenketekst.txt",
-      lenkesti: "/C:/Users/Admin/Desktop/lenkesti.txt",
-      newLocation: "/C:/Users/Admin/Desktop/newLocation.txt",
-      prevLocation: "/C:/Users/Admin/Desktop/prevLocation.txt",
       payload: {
         url: "/C:/Users/Admin/Desktop/nested-url.txt",
         referrer: "/C:/Users/Admin/Desktop/nested-referrer.txt",
@@ -88,6 +77,9 @@ const DEFAULT_FULL_EVENT_PAYLOAD = JSON.stringify(
   null,
   2,
 );
+
+const OPT_OUT_HEADER = "x-opt-out-filters";
+const OPT_OUT_OPTIONS = ["uuid", "name"] as const;
 
 type SporingPayload = Record<string, unknown>;
 
@@ -135,6 +127,7 @@ export function FiltreringEditor({
   const [eventName, setEventName] = useState("");
   const [status, setStatus] = useState<"idle" | "ok" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
+  const [optOuts, setOptOuts] = useState<string[]>([]);
 
   const raw = mode === "data" ? rawData : rawFull;
   const setRaw = mode === "data" ? setRawData : setRawFull;
@@ -152,15 +145,23 @@ export function FiltreringEditor({
       setErrorMsg(`Ugyldig JSON: ${(e as Error).message}`);
       return;
     }
+    // sporing.js reads data-opt-out-filters once at load, so we inject the
+    // header per call instead. One-shot: the patch removes itself on the next
+    // fetch, so it also works if a data-before-send hook delays the send.
+    const originalFetch = window.fetch;
+    if (optOuts.length > 0) {
+      const value = optOuts.join(",");
+      window.fetch = (input, init) => {
+        window.fetch = originalFetch;
+        const headers = new Headers(init?.headers);
+        headers.set(OPT_OUT_HEADER, value);
+        return originalFetch(input, { ...init, headers });
+      };
+    }
     try {
       if (mode === "data") {
         (window as W).sporing?.track(eventName, parsed);
       } else {
-        // Function form: sporing.js calls this with the real, auto-populated
-        // payload (website, hostname, screen, language, title, url, referrer,
-        // ...) — we merge our overrides on top, so anything not explicitly
-        // listed in the editor JSON keeps its real value instead of having
-        // to be reconstructed by hand.
         (window as W).sporing?.track((autoPayload) => ({
           ...autoPayload,
           name: eventName,
@@ -170,109 +171,154 @@ export function FiltreringEditor({
       setStatus("ok");
       setErrorMsg("");
     } catch (e) {
+      window.fetch = originalFetch;
       setStatus("error");
       setErrorMsg(`sporing.track feilet: ${(e as Error).message}`);
     }
-  }, [raw, eventName, mode]);
+  }, [raw, eventName, mode, optOuts]);
 
   return (
-    <VStack gap="space-16">
+    <VStack gap="space-48">
       <section>
-        <HStack gap="space-8" align="end" wrap>
-          <TextField
-            label="event name"
-            value={eventName}
-            onChange={(e) => {
-              setEventName(e.target.value);
-              setStatus("idle");
-            }}
+        <Heading size="small" level="2" spacing>
+          1. Bygg hendelsen
+        </Heading>
+        <VStack gap="space-16">
+          <HStack gap="space-8" align="end" wrap>
+            <TextField
+              label="event name"
+              value={eventName}
+              onChange={(e) => {
+                setEventName(e.target.value);
+                setStatus("idle");
+              }}
+              size="small"
+              style={{ fontFamily: "monospace", width: "30ch" }}
+            />
+            <Button
+              variant="secondary"
+              size="small"
+              icon={<ArrowsCirclepathIcon aria-hidden />}
+              onClick={() => {
+                setEventName(makeEventName());
+                setStatus("idle");
+              }}
+            >
+              random navn
+            </Button>
+            <ToggleGroup
+              size="small"
+              value={mode}
+              onChange={(value) => {
+                setMode(value as Mode);
+                setStatus("idle");
+              }}
+            >
+              <ToggleGroup.Item value="data">kun data-objekt</ToggleGroup.Item>
+              <ToggleGroup.Item value="full">
+                hele hendelsen (url, referrer, ...)
+              </ToggleGroup.Item>
+            </ToggleGroup>
+          </HStack>
+
+          <CheckboxGroup
+            legend="Opt-out-filtre"
+            description={
+              <>
+                Sendes som <code>{OPT_OUT_HEADER}</code>
+                {optOuts.length > 0 && (
+                  <>
+                    : <code>{optOuts.join(",")}</code>
+                  </>
+                )}
+              </>
+            }
             size="small"
-            style={{ fontFamily: "monospace", width: "30ch" }}
-          />
-          <Button
-            variant="secondary"
-            size="small"
-            icon={<ArrowsCirclepathIcon aria-hidden />}
-            onClick={() => {
-              setEventName(makeEventName());
+            value={optOuts}
+            onChange={(value: string[]) => {
+              setOptOuts(OPT_OUT_OPTIONS.filter((o) => value.includes(o)));
               setStatus("idle");
             }}
           >
-            random navn
+            <HStack gap="space-16">
+              {OPT_OUT_OPTIONS.map((o) => (
+                <Checkbox key={o} value={o}>
+                  <code>{o}</code>
+                </Checkbox>
+              ))}
+            </HStack>
+          </CheckboxGroup>
+
+          <div>
+            <HStack justify="space-between" align="end" gap="space-8" className="mb-2">
+              <Label as="p">
+                {mode === "data"
+                  ? "data-payload (JSON)"
+                  : "hendelse-overstyringer (JSON)"}
+              </Label>
+              <Button
+                variant="tertiary"
+                size="small"
+                data-color="danger"
+                icon={<ArrowUndoIcon aria-hidden />}
+                onClick={() => {
+                  setRaw(mode === "data" ? DEFAULT_DATA_PAYLOAD : DEFAULT_FULL_EVENT_PAYLOAD);
+                  setStatus("idle");
+                }}
+              >
+                reset payload
+              </Button>
+            </HStack>
+            <div className="rounded-lg overflow-hidden border border-zinc-700">
+              <CodeMirror
+                value={raw}
+                extensions={CM_EXTENSIONS}
+                theme={oneDark}
+                onChange={(val) => {
+                  setRaw(val);
+                  setStatus("idle");
+                }}
+                basicSetup={{
+                  lineNumbers: true,
+                  foldGutter: true,
+                  highlightActiveLine: true,
+                }}
+                style={{ fontSize: "13px" }}
+              />
+            </div>
+          </div>
+        </VStack>
+      </section>
+
+      <section>
+        <Heading size="small" level="2" spacing>
+          2. Send hendelsen
+        </Heading>
+        <HStack gap="space-8" align="center" wrap>
+          <Button variant="primary" onClick={fire}>
+            {mode === "data"
+              ? `sporing.track('${eventName}', data)`
+              : `sporing.track(p => ({ ...p, name: '${eventName}', ...overrides }))`}
           </Button>
-          <ToggleGroup
-            size="small"
-            value={mode}
-            onChange={(value) => {
-              setMode(value as Mode);
-              setStatus("idle");
-            }}
-          >
-            <ToggleGroup.Item value="data">kun data-objekt</ToggleGroup.Item>
-            <ToggleGroup.Item value="full">
-              hele hendelsen (url, referrer, ...)
-            </ToggleGroup.Item>
-          </ToggleGroup>
+          {status === "ok" && (
+            <BodyShort size="small" className="text-green-700 font-mono">
+              ✓ hendelse sendt
+            </BodyShort>
+          )}
+          {status === "error" && (
+            <BodyShort size="small" className="text-red-700 font-mono">
+              {errorMsg}
+            </BodyShort>
+          )}
         </HStack>
       </section>
 
       <section>
-        <Label as="p" spacing>
-          {mode === "data"
-            ? "data-payload (JSON)"
-            : "hendelse-overstyringer (JSON) — feltene her overstyrer det sporing.js ellers ville satt automatisk (website, url, referrer, hostname, ...)"}
-        </Label>
-        <div className="rounded-lg overflow-hidden border border-zinc-700">
-          <CodeMirror
-            value={raw}
-            extensions={CM_EXTENSIONS}
-            theme={oneDark}
-            onChange={(val) => {
-              setRaw(val);
-              setStatus("idle");
-            }}
-            basicSetup={{
-              lineNumbers: true,
-              foldGutter: true,
-              highlightActiveLine: true,
-            }}
-            style={{ fontSize: "13px" }}
-          />
-        </div>
+        <Heading size="small" level="2" spacing>
+          3. Verifiser i BigQuery
+        </Heading>
+        <ClientBqBlock title={null} queries={makeQueries(gcpProject, websiteId, eventName)} />
       </section>
-
-      <HStack gap="space-8" align="center" wrap>
-        <Button variant="primary" onClick={fire}>
-          {mode === "data"
-            ? `sporing.track('${eventName}', data)`
-            : `sporing.track(p => ({ ...p, name: '${eventName}', ...overrides }))`}
-        </Button>
-        <Button
-          variant="tertiary"
-          data-color="neutral"
-          onClick={() => {
-            setRaw(mode === "data" ? DEFAULT_DATA_PAYLOAD : DEFAULT_FULL_EVENT_PAYLOAD);
-            setStatus("idle");
-          }}
-        >
-          reset payload
-        </Button>
-        {status === "ok" && (
-          <BodyShort size="small" className="text-green-700 font-mono">
-            ✓ hendelse sendt
-          </BodyShort>
-        )}
-        {status === "error" && (
-          <BodyShort size="small" className="text-red-700 font-mono">
-            {errorMsg}
-          </BodyShort>
-        )}
-      </HStack>
-
-      <ClientBqBlock
-        title="Verifiser filtrering i BigQuery"
-        queries={makeQueries(gcpProject, websiteId, eventName)}
-      />
     </VStack>
   );
 }

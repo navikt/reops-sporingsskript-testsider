@@ -42,12 +42,12 @@ export function ClientBqBlock({
   title = "Forventet i BigQuery",
   queries,
 }: {
-  title?: string;
+  title?: string | null;
   queries: { label?: string; sql: string }[];
 }) {
   return (
     <div className="space-y-2">
-      <p className="text-xs font-semibold text-zinc-600">{title}</p>
+      {title && <p className="text-xs font-semibold text-zinc-600">{title}</p>}
       {queries.map(({ label, sql }, i) => (
         <div key={i} className="space-y-1">
           {label && <p className="text-xs text-zinc-400">{label}</p>}
